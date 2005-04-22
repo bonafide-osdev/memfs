@@ -8,24 +8,27 @@
 #define PATHS_SIZE	(2 * MAX_PATH)
 static char paths[PATHS_SIZE];
 
+// Registers our device with the VFS
+static void reg_me(void){
+	thread_num vfs = get_vfs();
+	drivereg_request drive_reg;
+	drive_reg.ownfs = 1; // we're going to be a device driver and FS handler
+	drive_reg.device_handler = who_am_i(); // we handle our own device
+	drive_reg.did = 0; // oh yeah just the 1 device
+	send_ipc(vfs, CODE_vfs_add_drive, &drive_reg, sizeof(drivereg_request), NULL, 0);
+}
+
+
 void entry(void)
 {
 	u32 code;
 	
 	thread_num sender;
-	thread_num vfs;
-	drivereg_request drive_reg;
 	vfs_fs_request request;
-
-	drive_reg.ownfs = 1; // we're going to be a device driver and FS handler
-	drive_reg.device_handler = who_am_i(); // we handle our own device
-	drive_reg.did = 0; // oh yeah just the 1 device
 
 	set_ipc_name("memfs");
 	
-	vfs = get_vfs();
-
-	send_ipc(vfs, CODE_vfs_add_drive, &drive_reg, sizeof(drivereg_request), NULL, 0);
+	reg_me();
 
 	while (1)
 	{
