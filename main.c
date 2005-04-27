@@ -18,21 +18,31 @@ static void reg_me(void){
 void entry(void)
 {
 	u32 code;
-	
-	thread_num sender;
+	thread_num vfs;
 	vfs_fs_file_request request;
+	static char path[MAX_PATH];	// (an OPEN's path and file name)
 
 	set_ipc_name("memfs");
 	
+	vfs = get_vfs();
 	reg_me();
 
 	while (1)
 	{
-		receive_ipc(&sender, &code, &request, sizeof(vfs_fs_file_request), NULL, 0);
+		receive_ipc_from(vfs, &code, &request, sizeof(vfs_fs_file_request), NULL, 0);
 
 		switch (code)
 		{
-			default:	// (nothing is handled yet: file operations are ignored)
+			case VFS_dev_file_op:
+				if(request.type == OPEN){
+					// path + file follow (ignoring for now)
+					receive_ipc_from(vfs, &code, path, sizeof(path), NULL, 0);
+					path[sizeof(path) - 1] = '\0';
+					dprintf("Got OPEN request for '%s' (%x:%x)\n",path,(unsigned)request.mimetype.class,(unsigned)request.mimetype.type);
+				}
+				break;
+			default:
+				dprintf("Got 0x%x from VFS\nDont know what to do\n",(unsigned)code);
 				break;
 		}
 	}

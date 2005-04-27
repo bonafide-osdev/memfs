@@ -1,5 +1,5 @@
 MODULE_NAME = memfs
-C_CODE = main.c
+C_CODE = main.c fs.c
 ASM_CODE =
 CLEAN =
 ALL_TARGETS =
