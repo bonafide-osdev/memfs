@@ -3,11 +3,14 @@
 #include "malloc.h"
 #include "string.h"
 #include "diag.h"
+#include "vfs/vfs.h"
 #include "mimetype/mimetype.h"
 
 #include "fs.h"
 
 static struct dir *root;
+static struct file_handler **open_files; // open_files[0] is never used (fs_id 0 is an error)
+static u32 max_of; // the highest fs_id given out
 
 // A copy of the first len characters of name (NULL when there is no room)
 static char *copy_name(const char *name, size_t len){
@@ -39,6 +42,8 @@ static struct dir *new_dir(const char *name, size_t len){
 
 void memfs_init(void){
 	root = new_dir("/", 1);
+	open_files = NULL;
+	max_of = 0;
 }
 
 // The directory in dir called the first len characters of name (NULL when there is none)
@@ -157,4 +162,26 @@ int touch(const char *path, mimetype_t mimetype){
 	int result = create_file(slash + 1, dir, mimetype);
 	free(dir);
 	return result;
+}
+
+// Opens path's file for the VFS, and answers it (with the file's fs_id, or
+// fs_id 0 and VFS_err_no_file in length when it can't)
+void memfs_open(vfs_fs_file_request *ffr,const char *path){
+	struct file *file = find_file(path,ffr->mimetype);
+	struct file_handler *handler = file == NULL ? NULL : malloc(sizeof(struct file_handler));
+	struct file_handler **grown = handler == NULL ? NULL : realloc(open_files,sizeof(struct file_handler *) * (max_of + 2));
+	if(grown == NULL){
+		free(handler);
+		ffr->fs_id = 0; // error (cannot open file)
+		ffr->length = VFS_err_no_file; // no such file
+	}else{
+		open_files = grown;
+		max_of++;
+		open_files[max_of] = handler;
+		handler->file = file;
+		handler->vfs_id = ffr->vfs_id;
+		handler->mode = ffr->mode;
+		ffr->fs_id = max_of;
+	}
+	send_ipc(get_vfs(),VFS_dev_file_op,ffr, sizeof(vfs_fs_file_request), NULL, 0);
 }

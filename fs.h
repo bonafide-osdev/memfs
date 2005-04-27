@@ -3,6 +3,7 @@
 
 #include "types.h"
 #include "mimetype/mimetype.h"
+#include "vfs/vfs.h"
 
 struct file {
 	mimetype_t mimetype;
@@ -19,6 +20,12 @@ struct dir {
 	int file_c;
 };
 
+struct file_handler {
+	struct file *file;
+	u64 vfs_id;
+	u8 mode;
+};
+
 // Paths are /dir/.../name, from memfs's root, /
 
 void memfs_init(void);
@@ -28,5 +35,7 @@ struct dir *find_dir(const char *path);	// NULL when there is none
 struct file *find_file(const char *path,mimetype_t mimetype);	// NULL when there is none
 int create_file(const char *name,const char *path,mimetype_t mimetype);	// 0 when made, -1 when not
 int touch(const char *path, mimetype_t mimetype);	// creates the file path names: 0 when made, -1 when not
+
+void memfs_open(vfs_fs_file_request *ffr,const char *path);	// opens path for the VFS, and answers it
 
 #endif

@@ -42,10 +42,9 @@ void entry(void)
 					receive_ipc_from(vfs, &code, path, sizeof(path), NULL, 0);
 					path[sizeof(path) - 1] = '\0';
 					if(find_file(path,request.mimetype) == NULL && (request.mode & 2) == 2){
-						// (opened for writing: made when it doesn't exist)
-						touch(path,request.mimetype);
+						touch(path,request.mimetype); // attempt to create file
 					}
-					dprintf("OPEN: find_file('%s',(%x:%x)) returns 0x%x\n",path,(unsigned)request.mimetype.class,(unsigned)request.mimetype.type,(unsigned)(u32)find_file(path,request.mimetype));
+					memfs_open(&request,path); // (answers no such file when there isn't one)
 				}
 				break;
 			default:
