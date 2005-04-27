@@ -4,6 +4,8 @@
 #include "threads.h"
 #include "vfs/vfs.h"
 
+#include "fs.h"
+
 // Registers our device with the VFS
 static void reg_me(void){
 	thread_num vfs = get_vfs();
@@ -26,6 +28,7 @@ void entry(void)
 	
 	vfs = get_vfs();
 	reg_me();
+	memfs_init();
 
 	while (1)
 	{
@@ -35,10 +38,14 @@ void entry(void)
 		{
 			case VFS_dev_file_op:
 				if(request.type == OPEN){
-					// path + file follow (ignoring for now)
+					// path + file follow
 					receive_ipc_from(vfs, &code, path, sizeof(path), NULL, 0);
 					path[sizeof(path) - 1] = '\0';
-					dprintf("Got OPEN request for '%s' (%x:%x)\n",path,(unsigned)request.mimetype.class,(unsigned)request.mimetype.type);
+					if(find_file(path,request.mimetype) == NULL && (request.mode & 2) == 2){
+						// (opened for writing: made when it doesn't exist)
+						touch(path,request.mimetype);
+					}
+					dprintf("OPEN: find_file('%s',(%x:%x)) returns 0x%x\n",path,(unsigned)request.mimetype.class,(unsigned)request.mimetype.type,(unsigned)(u32)find_file(path,request.mimetype));
 				}
 				break;
 			default:

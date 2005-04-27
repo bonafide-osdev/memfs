@@ -23,8 +23,10 @@ struct dir {
 
 void memfs_init(void);
 int create_dir(const char *name,const char *path);	// 0 when made, -1 when not
-int vfs_create_file(const char *name,const char *path);	// 0 when made, -1 when not
+int vfs_create_file(const char *name,const char *path);	// 0 when made, -1 when not (no mimetype)
 struct dir *find_dir(const char *path);	// NULL when there is none
 struct file *find_file(const char *path,mimetype_t mimetype);	// NULL when there is none
+int create_file(const char *name,const char *path,mimetype_t mimetype);	// 0 when made, -1 when not
+int touch(const char *path, mimetype_t mimetype);	// creates the file path names: 0 when made, -1 when not
 
 #endif

@@ -115,7 +115,7 @@ int create_dir(const char *name,const char *path){
 	return 0;
 }
 
-int vfs_create_file(const char *name,const char *path){
+int create_file(const char *name,const char *path,mimetype_t mimetype){
 	struct dir *dir = find_dir(path);
 	if(dir == NULL){
 		return -1;
@@ -133,10 +133,28 @@ int vfs_create_file(const char *name,const char *path){
 		free(file);
 		return -1;
 	}
-	file->mimetype = (mimetype_t){0,0};
+	file->mimetype = mimetype;
 	file->length = 0;
 	file->data = NULL;
 	dir->files[dir->file_c++] = file;
-	dprintf("Created '%s' in '%s'\n",name,path);
 	return 0;
+}
+
+int vfs_create_file(const char *name,const char *path){
+	return create_file(name,path,(mimetype_t){0,0});
+}
+
+int touch(const char *path, mimetype_t mimetype){
+	const char *slash = strrchr(path, '/');
+	if(slash == NULL || slash[1] == '\0'){
+		return -1; // (no file name)
+	}
+	// the directory: everything before the last slash (/ when that is the first)
+	char *dir = copy_name(path, slash == path ? 1 : (size_t)(slash - path));
+	if(dir == NULL){
+		return -1;
+	}
+	int result = create_file(slash + 1, dir, mimetype);
+	free(dir);
+	return result;
 }
