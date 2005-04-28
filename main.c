@@ -45,6 +45,8 @@ void entry(void)
 						touch(path,request.mimetype); // attempt to create file
 					}
 					memfs_open(&request,path); // (answers no such file when there isn't one)
+				}else{
+					dprintf("unknown type %i\n",(int)request.type);
 				}
 				break;
 			default:
