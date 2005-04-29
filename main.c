@@ -45,6 +45,11 @@ void entry(void)
 						touch(path,request.mimetype); // attempt to create file
 					}
 					memfs_open(&request,path); // (answers no such file when there isn't one)
+				}else if(request.type == READ){
+					// (reading isn't done yet: every read is refused)
+					request.fs_id = 0; // error
+					request.length = VFS_err_invalid_file_handler;
+					send_ipc( vfs, VFS_dev_file_op, &request, sizeof(vfs_fs_file_request), NULL, 0);
 				}else{
 					dprintf("unknown type %i\n",(int)request.type);
 				}
