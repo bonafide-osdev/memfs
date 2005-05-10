@@ -185,3 +185,33 @@ void memfs_open(vfs_fs_file_request *ffr,const char *path){
 	}
 	send_ipc(get_vfs(),VFS_dev_file_op,ffr, sizeof(vfs_fs_file_request), NULL, 0);
 }
+
+// Reads ffr->length bytes from ffr->offset of the open file ffr->fs_id for
+// the VFS, and answers it with them as shared memory (or fs_id 0 and the
+// error in length when it can't: VFS_err_invalid_file_handler for a file that
+// isn't open, VFS_err_file_data_oor for data that isn't there)
+void memfs_read(vfs_fs_file_request *ffr){
+	struct file *file = NULL;
+	if(ffr->fs_id != 0 && ffr->fs_id <= max_of && open_files[ffr->fs_id] != NULL){
+		file = open_files[ffr->fs_id]->file;
+	}
+	if(file == NULL){
+		ffr->fs_id = 0; // error
+		ffr->length = VFS_err_invalid_file_handler;
+	}else if(file->data == NULL || ffr->offset > file->length || ffr->length > file->length - ffr->offset){
+		ffr->fs_id = 0; // error
+		ffr->length = VFS_err_file_data_oor;
+	}else if(ffr->length != 0){
+		size_t length = (size_t)ffr->length;
+		void *temp_buff = virt_alloc(length);
+		if(temp_buff != NULL){
+			memcpy(temp_buff,&file->data[ffr->offset],length);
+			send_ipc(get_vfs(),VFS_dev_file_op,ffr,sizeof(vfs_fs_file_request),temp_buff,length);
+			virt_free(temp_buff,length);
+			return;
+		}
+		ffr->fs_id = 0; // error
+		ffr->length = VFS_err_file_data_oor;
+	}
+	send_ipc(get_vfs(),VFS_dev_file_op,ffr,sizeof(vfs_fs_file_request),NULL,0);
+}

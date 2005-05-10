@@ -37,5 +37,6 @@ int create_file(const char *name,const char *path,mimetype_t mimetype);	// 0 whe
 int touch(const char *path, mimetype_t mimetype);	// creates the file path names: 0 when made, -1 when not
 
 void memfs_open(vfs_fs_file_request *ffr,const char *path);	// opens path for the VFS, and answers it
+void memfs_read(vfs_fs_file_request *ffr);	// reads from an open file for the VFS, and answers it
 
 #endif
