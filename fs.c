@@ -189,7 +189,8 @@ void memfs_open(vfs_fs_file_request *ffr,const char *path){
 // Reads ffr->length bytes from ffr->offset of the open file ffr->fs_id for
 // the VFS, and answers it with them as shared memory (or fs_id 0 and the
 // error in length when it can't: VFS_err_invalid_file_handler for a file that
-// isn't open, VFS_err_file_data_oor for data that isn't there)
+// isn't open, VFS_err_file_data_oor for an offset past the end). A read that
+// runs past the end is short: the answer's length says how much there is.
 void memfs_read(vfs_fs_file_request *ffr){
 	struct file *file = NULL;
 	if(ffr->fs_id != 0 && ffr->fs_id <= max_of && open_files[ffr->fs_id] != NULL){
@@ -198,10 +199,15 @@ void memfs_read(vfs_fs_file_request *ffr){
 	if(file == NULL){
 		ffr->fs_id = 0; // error
 		ffr->length = VFS_err_invalid_file_handler;
-	}else if(file->data == NULL || ffr->offset > file->length || ffr->length > file->length - ffr->offset){
+	}else if(ffr->offset > file->length || (file->data == NULL && file->length != 0)){
 		ffr->fs_id = 0; // error
 		ffr->length = VFS_err_file_data_oor;
-	}else if(ffr->length != 0){
+	}else{
+		if(ffr->length > file->length - ffr->offset){
+			ffr->length = file->length - ffr->offset; // (only what's there: a short read)
+		}
+	}
+	if(ffr->fs_id != 0 && ffr->length != 0){
 		size_t length = (size_t)ffr->length;
 		void *temp_buff = virt_alloc(length);
 		if(temp_buff != NULL){
