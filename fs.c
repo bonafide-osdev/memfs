@@ -90,7 +90,7 @@ struct file *find_file(const char *path,mimetype_t mimetype){
 			for(int b = 0; b < dir->file_c; b++){
 				struct file *file = dir->files[b];
 				if(strlen(file->name) == len && strncmp(file->name, path, len) == 0
-					&& file->mimetype.class == mimetype.class && file->mimetype.type == mimetype.type){
+					&& file->mimetype.mclass == mimetype.mclass && file->mimetype.mtype == mimetype.mtype){
 					return file;
 				}
 			}
