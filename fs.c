@@ -221,3 +221,15 @@ void memfs_read(vfs_fs_file_request *ffr){
 	}
 	send_ipc(get_vfs(),VFS_dev_file_op,ffr,sizeof(vfs_fs_file_request),NULL,0);
 }
+
+// The size of the open file ffr->fs_id, in ffr->length, for the VFS: answers it
+void memfs_size(vfs_fs_file_request *ffr){
+	if(ffr->fs_id != 0 && ffr->fs_id <= max_of && open_files[ffr->fs_id] != NULL
+		&& open_files[ffr->fs_id]->file != NULL){
+		ffr->length = open_files[ffr->fs_id]->file->length;
+	}else{
+		ffr->fs_id = 0; // error
+		ffr->length = VFS_err_invalid_file_handler;
+	}
+	send_ipc(get_vfs(),VFS_dev_file_op,ffr,sizeof(vfs_fs_file_request),NULL,0);
+}

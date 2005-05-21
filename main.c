@@ -47,6 +47,8 @@ void entry(void)
 					memfs_open(&request,path); // (answers no such file when there isn't one)
 				}else if(request.type == READ){
 					memfs_read(&request);
+				}else if(request.type == GETFILESZ){
+					memfs_size(&request);
 				}else{
 					dprintf("unknown type %i\n",(int)request.type);
 				}

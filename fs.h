@@ -38,5 +38,6 @@ int touch(const char *path, mimetype_t mimetype);	// creates the file path names
 
 void memfs_open(vfs_fs_file_request *ffr,const char *path);	// opens path for the VFS, and answers it
 void memfs_read(vfs_fs_file_request *ffr);	// reads from an open file for the VFS, and answers it
+void memfs_size(vfs_fs_file_request *ffr);	// an open file's size for the VFS, and answers it
 
 #endif
