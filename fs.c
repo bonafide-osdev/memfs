@@ -183,7 +183,7 @@ void memfs_open(vfs_fs_file_request *ffr,const char *path){
 		handler->mode = ffr->mode;
 		ffr->fs_id = max_of;
 	}
-	send_ipc(get_vfs(),VFS_dev_file_op,ffr, sizeof(vfs_fs_file_request), NULL, 0);
+	post_ipc(get_vfs(),VFS_dev_file_op,ffr, sizeof(vfs_fs_file_request), NULL, 0);
 }
 
 // Reads ffr->length bytes from ffr->offset of the open file ffr->fs_id for
@@ -212,14 +212,14 @@ void memfs_read(vfs_fs_file_request *ffr){
 		void *temp_buff = virt_alloc(length);
 		if(temp_buff != NULL){
 			memcpy(temp_buff,&file->data[ffr->offset],length);
-			send_ipc(get_vfs(),VFS_dev_file_op,ffr,sizeof(vfs_fs_file_request),temp_buff,length);
+			post_ipc(get_vfs(),VFS_dev_file_op,ffr,sizeof(vfs_fs_file_request),temp_buff,length);
 			virt_free(temp_buff,length);
 			return;
 		}
 		ffr->fs_id = 0; // error
 		ffr->length = VFS_err_file_data_oor;
 	}
-	send_ipc(get_vfs(),VFS_dev_file_op,ffr,sizeof(vfs_fs_file_request),NULL,0);
+	post_ipc(get_vfs(),VFS_dev_file_op,ffr,sizeof(vfs_fs_file_request),NULL,0);
 }
 
 // The size of the open file ffr->fs_id, in ffr->length, for the VFS: answers it
@@ -231,5 +231,5 @@ void memfs_size(vfs_fs_file_request *ffr){
 		ffr->fs_id = 0; // error
 		ffr->length = VFS_err_invalid_file_handler;
 	}
-	send_ipc(get_vfs(),VFS_dev_file_op,ffr,sizeof(vfs_fs_file_request),NULL,0);
+	post_ipc(get_vfs(),VFS_dev_file_op,ffr,sizeof(vfs_fs_file_request),NULL,0);
 }
