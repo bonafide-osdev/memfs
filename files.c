@@ -3,8 +3,7 @@
 // is copyright 2008 ScottNZ LTD, ALL RIGHTS RESERVED
 // this code is covered by the BGL (BFOS Global License)
 
-// The files. There aren't really any directories: a file's name is all of its path, and any
-// that has a "/" in it can be made
+// The files, and directories. They're all in one list, and each one's name is all of its path
 
 #include "stdlib.h"
 #include "string.h"
@@ -18,13 +17,14 @@ struct file {
 	char *data;
 	size_t size;
 	size_t room; // how much memory data has
+	bool directory;
 	char path[]; // (as clean_path makes them)
 };
 
 static struct file *files = NULL;
 static size_t used = 0; // (all of the files' room)
 
-// "//a///b" is "a/b". false: it isn't a file's path
+// "//a///b/" is "a/b", and "/" is "". false: it's too long
 static bool clean_path(const char *path, char clean[VFS_PATH_MAX]){
 	size_t length = 0;
 	for(size_t i = 0; i < VFS_PATH_MAX && path[i] != '\0'; i++){
@@ -32,11 +32,20 @@ static bool clean_path(const char *path, char clean[VFS_PATH_MAX]){
 			clean[length++] = path[i];
 		}
 	}
-	if(length == 0 || length == VFS_PATH_MAX || clean[length - 1] == '/'){
+	if(length == VFS_PATH_MAX){
 		return false;
+	}
+	if(length > 0 && clean[length - 1] == '/'){
+		length--;
 	}
 	clean[length] = '\0';
 	return true;
+}
+
+// Can't it be a file's ?
+static bool ends_in_slash(const char *path){
+	const size_t length = strnlen(path, VFS_PATH_MAX);
+	return length > 0 && path[length - 1] == '/';
 }
 
 // (the pointer to it, so that it can be taken out. What that points to is NULL if there isn't one)
@@ -48,19 +57,30 @@ static struct file **find(const char *path){
 	return f;
 }
 
-// Is one of these the other's directory ? Then they can't both be files
-static bool is_inside(const char *path, const char *directory){
-	const size_t length = strlen(directory);
-	return strncmp(path, directory, length) == 0 && path[length] == '/';
+// What it's called, without the directory that it's in
+static const char *name_of(const struct file *f){
+	const char *slash = strrchr(f->path, '/');
+	return (slash != NULL) ? slash + 1 : f->path;
 }
 
-static bool can_make(const char *path){
-	for(const struct file *f = files; f != NULL; f = f->next){
-		if(is_inside(path, f->path) || is_inside(f->path, path)){
-			return false;
-		}
+// Is it in this directory ? (Not in one that's in there)
+static bool is_in(const struct file *f, const char *directory){
+	const size_t length = strlen(directory);
+	const size_t ours = name_of(f) - f->path; // (with a "/", unless it's the root one)
+	return (length == 0) ? ours == 0 : (ours == length + 1 && strncmp(f->path, directory, length) == 0);
+}
+
+// Is there a directory for this to be in ?
+static bool has_directory(const char *path){
+	char directory[VFS_PATH_MAX];
+	const char *slash = strrchr(path, '/');
+	if(slash == NULL){
+		return true;
 	}
-	return true;
+	memcpy(directory, path, slash - path);
+	directory[slash - path] = '\0';
+	const struct file *f = *find(directory);
+	return f != NULL && f->directory;
 }
 
 static struct file *make(const char *path){
@@ -114,8 +134,14 @@ static bool grow(struct file *f, size_t size){
 
 vfs_file_status files_read(const vfs_file_ask *ask, void *to, u32 *count, u64 *size){
 	char path[VFS_PATH_MAX];
-	const struct file *f = clean_path(ask->path, path) ? *find(path) : NULL;
-	if(f == NULL){
+	if(!clean_path(ask->path, path)){
+		return vfs_file_not_found;
+	}
+	const struct file *f = *find(path);
+	if(path[0] == '\0' || (f != NULL && f->directory)){
+		return vfs_file_is_directory;
+	}
+	if(f == NULL || ends_in_slash(ask->path)){
 		return vfs_file_not_found;
 	}
 	*size = f->size;
@@ -127,71 +153,67 @@ vfs_file_status files_read(const vfs_file_ask *ask, void *to, u32 *count, u64 *s
 	return vfs_file_ok;
 }
 
-// What a file is called in a directory (which is this long, with its "/"): its name, or that of
-// the directory that it's in there. *length is how long that is
-static const char *name_in(const struct file *f, size_t directory, size_t *length){
-	*length = strcspn(f->path + directory, "/");
-	return f->path + directory;
-}
-
-// Has a file before this one been in the same directory in there ?
-static bool had_directory(const struct file *f, const char *path, size_t directory){
-	size_t length, other_length;
-	const char *name = name_in(f, directory, &length);
-	for(const struct file *o = files; o != f; o = o->next){
-		if((directory == 0 || is_inside(o->path, path)) && strncmp(name_in(o, directory, &other_length), name, length) == 0
-		   && other_length == length){
-			return true;
-		}
-	}
-	return false;
-}
-
 vfs_file_status files_list(const vfs_file_ask *ask, vfs_file_entry *to, u32 *count){
 	char path[VFS_PATH_MAX];
-	size_t length = strnlen(ask->path, VFS_PATH_MAX - 1);
-	memcpy(path, ask->path, length);
-	while(length > 0 && path[length - 1] == '/'){ // (these don't matter for a directory)
-		length--;
-	}
-	path[length] = '\0';
-	char clean[VFS_PATH_MAX] = "";
-	const bool root = (strspn(path, "/") == length);
-	if(!root && !clean_path(path, clean)){
+	if(!clean_path(ask->path, path)){
 		return vfs_file_not_found;
 	}
-	const size_t directory = root ? 0 : strlen(clean) + 1;
+	const struct file *one = *find(path); // (if it's a file, it's just that)
+	if(path[0] != '\0' && one == NULL){
+		return vfs_file_not_found;
+	}
 	const u32 max = ((ask->count < VFS_FILE_READ_MAX) ? ask->count : VFS_FILE_READ_MAX) / sizeof(vfs_file_entry);
-	bool found = root;
 	u64 skip = ask->offset;
 	u32 done = 0;
-	for(const struct file *f = files; f != NULL; f = f->next){
-		vfs_file_entry e = { .size = f->size };
-		if(!root && strcmp(f->path, clean) == 0){
-			strcpy(e.name, f->path + ((strrchr(f->path, '/') != NULL) ? strrchr(f->path, '/') - f->path + 1 : 0));
-		}else if(root || is_inside(f->path, clean)){
-			size_t name_length;
-			const char *name = name_in(f, directory, &name_length);
-			memcpy(e.name, name, name_length);
-			if(name[name_length] == '/'){
-				if(had_directory(f, clean, directory)){
-					continue;
-				}
-				e.directory = true;
-				e.size = 0;
-			}
-		}else{
+	for(const struct file *f = files; f != NULL && done < max; f = f->next){
+		if((one != NULL && !one->directory) ? f != one : !is_in(f, path)){
 			continue;
 		}
-		found = true;
 		if(skip > 0){
 			skip--;
-		}else if(done < max){
-			memcpy(&to[done++], &e, sizeof(e));
+			continue;
 		}
+		vfs_file_entry e = { .size = f->size, .directory = f->directory };
+		strcpy(e.name, name_of(f));
+		memcpy(&to[done++], &e, sizeof(e));
 	}
 	*count = done * sizeof(vfs_file_entry);
-	return found ? vfs_file_ok : vfs_file_not_found;
+	return vfs_file_ok;
+}
+
+// Make or delete a directory
+static vfs_file_status change_directory(const char *path, u32 flags){
+	struct file **p = find(path);
+	if(path[0] == '\0'){
+		return (flags & VFS_FILE_DELETE) ? vfs_file_error : vfs_file_exists;
+	}
+	if(flags & VFS_FILE_DELETE){
+		if(*p == NULL){
+			return vfs_file_not_found;
+		}
+		if(!(*p)->directory){
+			return vfs_file_not_directory;
+		}
+		for(const struct file *f = files; f != NULL; f = f->next){
+			if(is_in(f, path)){
+				return vfs_file_not_empty;
+			}
+		}
+		delete(p);
+		return vfs_file_ok;
+	}
+	if(*p != NULL){
+		return vfs_file_exists;
+	}
+	if(!(flags & VFS_FILE_CREATE) || !has_directory(path)){
+		return vfs_file_not_found;
+	}
+	struct file *f = make(path);
+	if(f == NULL){
+		return vfs_file_full;
+	}
+	f->directory = true;
+	return vfs_file_ok;
 }
 
 vfs_file_status files_write(const vfs_file_ask *ask, u64 *size){
@@ -199,15 +221,24 @@ vfs_file_status files_write(const vfs_file_ask *ask, u64 *size){
 	if(!clean_path(ask->path, path)){
 		return vfs_file_not_found;
 	}
+	if(ask->flags & VFS_FILE_DIRECTORY){
+		return change_directory(path, ask->flags);
+	}
 	struct file **p = find(path);
 	struct file *f = *p;
+	if(path[0] == '\0' || (f != NULL && f->directory)){
+		return (ask->flags & VFS_FILE_NEW) ? vfs_file_exists : vfs_file_is_directory;
+	}
+	if(ends_in_slash(ask->path)){
+		return vfs_file_not_found;
+	}
 	const bool new = (f == NULL);
 	if(new){
 		if(!(ask->flags & VFS_FILE_CREATE) || (ask->flags & VFS_FILE_DELETE)){
 			return vfs_file_not_found;
 		}
-		if(!can_make(path)){
-			return vfs_file_error;
+		if(!has_directory(path)){
+			return vfs_file_not_found;
 		}
 		f = make(path);
 		if(f == NULL){
