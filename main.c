@@ -46,6 +46,8 @@ static void handle_file(vfs_file_ask *ask){
 	r.answer = (vfs_file_answer){ .uid = ask->uid };
 	if(ask->header.type == VFS_FILE_LIST){
 		r.answer.status = files_list(ask, (vfs_file_entry *)r.answer.data, &r.answer.count);
+	}else if(ask->header.type == VFS_FILE_SYNC){
+		r.answer.status = vfs_file_ok; // (nothing makes these safe)
 	}else if(ask->header.type == VFS_FILE_READ){
 		r.answer.status = files_read(ask, r.answer.data, &r.answer.count, &r.answer.size);
 	}else{
@@ -64,7 +66,7 @@ static bool is_file_ask(const union packet *p, size_t size){
 	if(size < sizeof(p->file) || p->file.count > VFS_FILE_READ_MAX){
 		return false;
 	}
-	return ((p->header.type == VFS_FILE_READ || p->header.type == VFS_FILE_LIST) && size == sizeof(p->file))
+	return ((p->header.type == VFS_FILE_READ || p->header.type == VFS_FILE_LIST || p->header.type == VFS_FILE_SYNC) && size == sizeof(p->file))
 		|| (p->header.type == VFS_FILE_WRITE && size - sizeof(p->file) == p->file.count);
 }
 
