@@ -7,6 +7,7 @@
 
 #include "stdlib.h"
 #include "string.h"
+#include "time.h"
 
 #include "files.h"
 
@@ -17,6 +18,7 @@ struct file {
 	char *data;
 	size_t size;
 	size_t room; // how much memory data has
+	u32 time; // when it was last changed
 	bool directory;
 	char path[]; // (as clean_path makes them)
 };
@@ -86,7 +88,7 @@ static bool has_directory(const char *path){
 static struct file *make(const char *path){
 	struct file *f = malloc(sizeof(struct file) + strlen(path) + 1);
 	if(f != NULL){
-		*f = (struct file){ .next = files };
+		*f = (struct file){ .next = files, .time = time(NULL) };
 		strcpy(f->path, path);
 		files = f;
 	}
@@ -173,7 +175,7 @@ vfs_file_status files_list(const vfs_file_ask *ask, vfs_file_entry *to, u32 *cou
 			skip--;
 			continue;
 		}
-		vfs_file_entry e = { .size = f->size, .directory = f->directory };
+		vfs_file_entry e = { .size = f->size, .directory = f->directory, .time = f->time };
 		strcpy(e.name, name_of(f));
 		memcpy(&to[done++], &e, sizeof(e));
 	}
@@ -216,10 +218,68 @@ static vfs_file_status change_directory(const char *path, u32 flags){
 	return vfs_file_ok;
 }
 
+// Give one another path. (Only this one: not what's in it.) It can move
+static bool set_path(struct file **p, const char *path){
+	struct file *f = realloc(*p, sizeof(struct file) + strlen(path) + 1);
+	if(f == NULL){
+		return false;
+	}
+	strcpy(f->path, path);
+	*p = f;
+	return true;
+}
+
+static vfs_file_status rename_file(const char *old, const vfs_file_ask *ask){
+	char new[VFS_PATH_MAX], path[VFS_PATH_MAX * 2];
+	const size_t length = strlen(old);
+	if(ask->count == 0 || ask->data[ask->count - 1] != '\0' || !clean_path(ask->data, new) || old[0] == '\0' || new[0] == '\0'){
+		return vfs_file_bad_name;
+	}
+	struct file **from = find(old), **to = find(new);
+	if(*from == NULL || !has_directory(new)){
+		return vfs_file_not_found;
+	}
+	if(strcmp(old, new) == 0){
+		return vfs_file_ok;
+	}
+	if(*to != NULL && ((*to)->directory || (*from)->directory)){
+		return vfs_file_exists;
+	}
+	if(strncmp(new, old, length) == 0 && new[length] == '/'){
+		return vfs_file_bad_name; // (it can't be in itself)
+	}
+	// Those that are in it have longer ones too
+	for(struct file **p = &files; *p != NULL; p = &(*p)->next){
+		if(strncmp((*p)->path, old, length) == 0 && (*p)->path[length] == '/' && strlen(new) + strlen((*p)->path + length) >= VFS_PATH_MAX){
+			return vfs_file_bad_name;
+		}
+	}
+	if(*to != NULL){
+		delete(to);
+		from = find(old); // (it could have been after that one)
+	}
+	if(!set_path(from, new)){
+		return vfs_file_full;
+	}
+	for(struct file **p = &files; *p != NULL; p = &(*p)->next){
+		if(strncmp((*p)->path, old, length) == 0 && (*p)->path[length] == '/'){
+			strcpy(path, new);
+			strcat(path, (*p)->path + length);
+			if(!set_path(p, path)){
+				return vfs_file_full;
+			}
+		}
+	}
+	return vfs_file_ok;
+}
+
 vfs_file_status files_write(const vfs_file_ask *ask, u64 *size){
 	char path[VFS_PATH_MAX];
 	if(!clean_path(ask->path, path)){
 		return vfs_file_not_found;
+	}
+	if(ask->flags & VFS_FILE_RENAME){
+		return rename_file(path, ask);
 	}
 	if(ask->flags & VFS_FILE_DIRECTORY){
 		return change_directory(path, ask->flags);
@@ -253,6 +313,7 @@ vfs_file_status files_write(const vfs_file_ask *ask, u64 *size){
 	if(ask->flags & VFS_FILE_TRUNCATE){
 		empty(f);
 	}
+	f->time = time(NULL);
 	const u64 at = (ask->flags & VFS_FILE_APPEND) ? f->size : ask->offset;
 	if(ask->count > 0){
 		if(at > MAX_MEMORY || !grow(f, at + ask->count)){
