@@ -1,61 +1,92 @@
-#include "types.h"
-#include "diag.h"
-#include "os.h"
-#include "threads.h"
-#include "vfs/vfs.h"
+//              ---- main.c ----
+// this source code (making up part of the memfs driver)
+// is copyright 2008 ScottNZ LTD, ALL RIGHTS RESERVED
+// this code is covered by the BGL (BFOS Global License)
 
-#include "fs.h"
+// A file system that's only in memory, so it's empty at each boot. It's ":mem:" in paths
 
-// Registers our device with the VFS
-static void reg_me(void){
-	pid_t vfs = get_vfs();
-	drivereg_request drive_reg;
-	drive_reg.ownfs = 1; // we're going to be a device driver and FS handler
-	drive_reg.did = 0; // oh yeah just the 1 device
-	post_ipc(vfs, VFS_dev_add_dev, &drive_reg, sizeof(drivereg_request), NULL, 0);
+#include "sys/os.h"
+#include "stdio.h"
+#include "string.h"
+#include "devmgr/devmgr.h"
+#include "vfs/fs.h"
+
+#include "files.h"
+
+// Any of the packets that devmgr or VFS sends
+union packet {
+	devmgr_packet header; // (VFS's is the same)
+	devmgr_driver_engine_connect engine;
+	vfs_file_ask file;
+	char data[sizeof(vfs_file_ask) + VFS_FILE_READ_MAX];
+};
+
+static cap_id vfs = { 0 }; // (once it has us)
+
+static void engine_connected(cap_id engine){
+	vfs = engine;
+	const vfs_fs_register vfr = {
+		.header = { VFS_FS_REGISTER, sizeof(vfr) - sizeof(vfs_packet) },
+		.read = true,
+		.write = true,
+		.disk = false,
+		.name = "mem",
+	};
+	if(!ipc_reply(vfs, (void *)&vfr, sizeof(vfr), NULL, 0)){
+		printf("MemFS: couldn't talk to VFS\n");
+	}
 }
 
+static void handle_file(vfs_file_ask *ask){
+	static union {
+		vfs_file_answer answer;
+		char data[sizeof(vfs_file_answer) + VFS_FILE_READ_MAX];
+	} r;
+	const bool read = (ask->header.type == VFS_FILE_READ);
+	r.answer = (vfs_file_answer){ .uid = ask->uid };
+	if(read){
+		r.answer.status = files_read(ask, r.answer.data, &r.answer.count, &r.answer.size);
+	}else{
+		r.answer.status = files_write(ask, &r.answer.size);
+		r.answer.count = (r.answer.status == vfs_file_ok) ? ask->count : 0;
+	}
+	const size_t size = sizeof(r.answer) + (read ? r.answer.count : 0);
+	r.answer.header = (vfs_packet){ ask->header.type, size - sizeof(vfs_packet) };
+	if(!ipc_reply(vfs, &r, size, NULL, 0)){
+		printf("MemFS: couldn't talk to VFS\n");
+	}
+}
 
-void entry(void)
-{
-	pid_t vfs;
-	vfs_fs_file_request request;
-	static char path[MAX_PATH];	// (an OPEN's path and file name)
+// Is it one of VFS's, with all of its data ?
+static bool is_file_ask(const union packet *p, size_t size){
+	if(size < sizeof(p->file) || p->file.count > VFS_FILE_READ_MAX){
+		return false;
+	}
+	return (p->header.type == VFS_FILE_READ && size == sizeof(p->file))
+		|| (p->header.type == VFS_FILE_WRITE && size - sizeof(p->file) == p->file.count);
+}
 
-	set_ipc_name("memfs");
-	
-	vfs = get_vfs();
-	reg_me();
-	memfs_init();
-
-	while (1)
-	{
-		struct ipc_mesg ipc_in = { .to = vfs, .copy_data = &request, .copy_length = sizeof(vfs_fs_file_request) };
-		receive_ipc(&ipc_in);
-
-		switch (ipc_in.message)
-		{
-			case VFS_dev_file_op:
-				if(request.type == OPEN){
-					// path + file follow
-					struct ipc_mesg name = { .to = vfs, .copy_data = path, .copy_length = sizeof(path) };
-					receive_ipc(&name);
-					path[sizeof(path) - 1] = '\0';
-					if(find_file(path,request.mimetype) == NULL && (request.mode & 2) == 2){
-						touch(path,request.mimetype); // attempt to create file
-					}
-					memfs_open(&request,path); // (answers no such file when there isn't one)
-				}else if(request.type == READ){
-					memfs_read(&request);
-				}else if(request.type == GETFILESZ){
-					memfs_size(&request);
-				}else{
-					dprintf("unknown type %i\n",(int)request.type);
-				}
-				break;
-			default:
-				dprintf("Got 0x%x from VFS\nDont know what to do\n",(unsigned)ipc_in.message);
-				break;
+int main(void){
+	if(!devmgr_driv_init("MemFS", "FS", "DISK")){
+		printf("MemFS: FAILED TO INIT DevMgr\n");
+		return 1;
+	}
+	if(devmgr_dev_add_nonPnP(1) == 0){
+		printf("MemFS: devmgr doesn't want us\n");
+		return 1;
+	}
+	while(1){
+		static union packet p;
+		cap_id from = { CAP_ALL };
+		size_t size = ipc_recv(&from, &p, sizeof(p), NULL, 0, true);
+		if(size == 0){
+			yield(); // (NPM's doesn't wait)
+		}else if(from.id == devmgr_get_cap().id && size == sizeof(p.engine) && p.header.type == DEVMGR_DRIVER_ENGINE_CONNECT){
+			engine_connected(p.engine.cap);
+		}else if(vfs.id != 0 && from.id == vfs.id && is_file_ask(&p, size)){
+			handle_file(&p.file);
+		}else{
+			printf("MemFS: not sure what to do with 0x%x (%u bytes)\n", (unsigned)p.header.type, (unsigned)size);
 		}
 	}
 }
