@@ -31,6 +31,7 @@ static void engine_connected(cap_id engine){
 		.write = true,
 		.disk = false,
 		.name = "mem",
+		.type = "memfs",
 	};
 	if(!ipc_reply(vfs, (void *)&vfr, sizeof(vfr), NULL, 0)){
 		printf("MemFS: couldn't talk to VFS\n");
@@ -42,15 +43,16 @@ static void handle_file(vfs_file_ask *ask){
 		vfs_file_answer answer;
 		char data[sizeof(vfs_file_answer) + VFS_FILE_READ_MAX];
 	} r;
-	const bool read = (ask->header.type == VFS_FILE_READ);
 	r.answer = (vfs_file_answer){ .uid = ask->uid };
-	if(read){
+	if(ask->header.type == VFS_FILE_LIST){
+		r.answer.status = files_list(ask, (vfs_file_entry *)r.answer.data, &r.answer.count);
+	}else if(ask->header.type == VFS_FILE_READ){
 		r.answer.status = files_read(ask, r.answer.data, &r.answer.count, &r.answer.size);
 	}else{
 		r.answer.status = files_write(ask, &r.answer.size);
 		r.answer.count = (r.answer.status == vfs_file_ok) ? ask->count : 0;
 	}
-	const size_t size = sizeof(r.answer) + (read ? r.answer.count : 0);
+	const size_t size = sizeof(r.answer) + ((ask->header.type != VFS_FILE_WRITE) ? r.answer.count : 0);
 	r.answer.header = (vfs_packet){ ask->header.type, size - sizeof(vfs_packet) };
 	if(!ipc_reply(vfs, &r, size, NULL, 0)){
 		printf("MemFS: couldn't talk to VFS\n");
@@ -62,7 +64,7 @@ static bool is_file_ask(const union packet *p, size_t size){
 	if(size < sizeof(p->file) || p->file.count > VFS_FILE_READ_MAX){
 		return false;
 	}
-	return (p->header.type == VFS_FILE_READ && size == sizeof(p->file))
+	return ((p->header.type == VFS_FILE_READ || p->header.type == VFS_FILE_LIST) && size == sizeof(p->file))
 		|| (p->header.type == VFS_FILE_WRITE && size - sizeof(p->file) == p->file.count);
 }
 

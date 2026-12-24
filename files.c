@@ -127,6 +127,73 @@ vfs_file_status files_read(const vfs_file_ask *ask, void *to, u32 *count, u64 *s
 	return vfs_file_ok;
 }
 
+// What a file is called in a directory (which is this long, with its "/"): its name, or that of
+// the directory that it's in there. *length is how long that is
+static const char *name_in(const struct file *f, size_t directory, size_t *length){
+	*length = strcspn(f->path + directory, "/");
+	return f->path + directory;
+}
+
+// Has a file before this one been in the same directory in there ?
+static bool had_directory(const struct file *f, const char *path, size_t directory){
+	size_t length, other_length;
+	const char *name = name_in(f, directory, &length);
+	for(const struct file *o = files; o != f; o = o->next){
+		if((directory == 0 || is_inside(o->path, path)) && strncmp(name_in(o, directory, &other_length), name, length) == 0
+		   && other_length == length){
+			return true;
+		}
+	}
+	return false;
+}
+
+vfs_file_status files_list(const vfs_file_ask *ask, vfs_file_entry *to, u32 *count){
+	char path[VFS_PATH_MAX];
+	size_t length = strnlen(ask->path, VFS_PATH_MAX - 1);
+	memcpy(path, ask->path, length);
+	while(length > 0 && path[length - 1] == '/'){ // (these don't matter for a directory)
+		length--;
+	}
+	path[length] = '\0';
+	char clean[VFS_PATH_MAX] = "";
+	const bool root = (strspn(path, "/") == length);
+	if(!root && !clean_path(path, clean)){
+		return vfs_file_not_found;
+	}
+	const size_t directory = root ? 0 : strlen(clean) + 1;
+	const u32 max = ((ask->count < VFS_FILE_READ_MAX) ? ask->count : VFS_FILE_READ_MAX) / sizeof(vfs_file_entry);
+	bool found = root;
+	u64 skip = ask->offset;
+	u32 done = 0;
+	for(const struct file *f = files; f != NULL; f = f->next){
+		vfs_file_entry e = { .size = f->size };
+		if(!root && strcmp(f->path, clean) == 0){
+			strcpy(e.name, f->path + ((strrchr(f->path, '/') != NULL) ? strrchr(f->path, '/') - f->path + 1 : 0));
+		}else if(root || is_inside(f->path, clean)){
+			size_t name_length;
+			const char *name = name_in(f, directory, &name_length);
+			memcpy(e.name, name, name_length);
+			if(name[name_length] == '/'){
+				if(had_directory(f, clean, directory)){
+					continue;
+				}
+				e.directory = true;
+				e.size = 0;
+			}
+		}else{
+			continue;
+		}
+		found = true;
+		if(skip > 0){
+			skip--;
+		}else if(done < max){
+			memcpy(&to[done++], &e, sizeof(e));
+		}
+	}
+	*count = done * sizeof(vfs_file_entry);
+	return found ? vfs_file_ok : vfs_file_not_found;
+}
+
 vfs_file_status files_write(const vfs_file_ask *ask, u64 *size){
 	char path[VFS_PATH_MAX];
 	if(!clean_path(ask->path, path)){
