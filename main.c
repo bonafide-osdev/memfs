@@ -71,6 +71,7 @@ static bool is_file_ask(const union packet *p, size_t size){
 }
 
 int main(void){
+	files_init();
 	if(!devmgr_driv_init("MemFS", "FS", "DISK")){
 		printf("MemFS: FAILED TO INIT DevMgr\n");
 		return 1;

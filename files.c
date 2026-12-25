@@ -9,9 +9,12 @@
 #include "string.h"
 #include "time.h"
 
+#include "sys/os.h"
+
 #include "files.h"
 
-#define MAX_MEMORY (8 * 1024 * 1024) // for everything that's in them
+#define MIN_MEMORY (8 * 1024 * 1024)
+#define PAGE 4096
 
 struct file {
 	struct file *next;
@@ -25,6 +28,15 @@ struct file {
 
 static struct file *files = NULL;
 static size_t used = 0; // (all of the files' room)
+static size_t max_memory = MIN_MEMORY; // the most that can be
+
+// Files can have a quarter of the memory that's free when we start, if that's more than MIN_MEMORY
+void files_init(void){
+	const size_t quarter = memory_unused() / 4;
+	if(quarter > MIN_MEMORY / PAGE){
+		max_memory = quarter * PAGE;
+	}
+}
 
 // "//a///b/" is "a/b", and "/" is "". false: it's too long
 static bool clean_path(const char *path, char clean[VFS_PATH_MAX]){
@@ -113,12 +125,12 @@ static void delete(struct file **p){
 static bool grow(struct file *f, size_t size){
 	if(size > f->room){
 		const size_t others = used - f->room;
-		if(size > MAX_MEMORY - others){
+		if(size > max_memory - others){
 			return false;
 		}
 		// (twice as much, so that it isn't copied each time. But not if that's too much)
 		size_t room = (size > f->room * 2) ? size : f->room * 2;
-		room = (room > MAX_MEMORY - others) ? size : room;
+		room = (room > max_memory - others) ? size : room;
 		char *data = realloc(f->data, room);
 		if(data == NULL){
 			return false;
@@ -316,7 +328,7 @@ vfs_file_status files_write(const vfs_file_ask *ask, u64 *size){
 	f->time = time(NULL);
 	const u64 at = (ask->flags & VFS_FILE_APPEND) ? f->size : ask->offset;
 	if(ask->count > 0){
-		if(at > MAX_MEMORY || !grow(f, at + ask->count)){
+		if(at > max_memory || !grow(f, at + ask->count)){
 			if(new){
 				delete(find(path));
 			}

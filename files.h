@@ -8,6 +8,9 @@
 
 #include "vfs/file.h"
 
+// See how much memory they can have
+void files_init(void);
+
 // Do what VFS asks, for a program. They return its status. size is how big the file is then
 vfs_file_status files_read(const vfs_file_ask *ask, void *to, u32 *count, u64 *size);
 // (count is in bytes)
