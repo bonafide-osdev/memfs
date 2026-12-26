@@ -324,7 +324,7 @@ static vfs_file_status rename_file(const char *old, const vfs_file_ask *ask){
 vfs_file_status files_write(const vfs_file_ask *ask, void *to, u32 *count, u64 *size){
 	char path[VFS_PATH_MAX];
 	// (these are for the link itself)
-	const bool last = !(ask->flags & (VFS_FILE_NEW | VFS_FILE_DELETE | VFS_FILE_RENAME | VFS_FILE_DIRECTORY));
+	const bool last = !(ask->flags & (VFS_FILE_NEW | VFS_FILE_DELETE | VFS_FILE_RENAME | VFS_FILE_DIRECTORY | VFS_FILE_TIME));
 	if(find_link(ask->path, last, to, count, size)){
 		return vfs_file_link;
 	}
@@ -340,6 +340,12 @@ vfs_file_status files_write(const vfs_file_ask *ask, void *to, u32 *count, u64 *
 	}
 	struct file **p = find(path);
 	struct file *f = *p;
+	if(ask->flags & VFS_FILE_TIME){
+		if(f != NULL){
+			f->time = ask->offset;
+		}
+		return (f != NULL || path[0] == '\0') ? vfs_file_ok : vfs_file_not_found; // (the top one doesn't have one)
+	}
 	if(path[0] == '\0' || (f != NULL && f->directory)){
 		return (ask->flags & VFS_FILE_NEW) ? vfs_file_exists : vfs_file_is_directory;
 	}
