@@ -23,6 +23,7 @@ struct file {
 	size_t room; // how much memory data has
 	u32 time; // when it was last changed
 	bool directory;
+	bool link; // (data is where it goes)
 	char path[]; // (as clean_path makes them)
 };
 
@@ -97,6 +98,31 @@ static bool has_directory(const char *path){
 	return f != NULL && f->directory;
 }
 
+// Is there a link before the end of this ? (last: or is it one ?) VFS follows them, so it needs to know how much of
+// the path is up to it (in size), and where it goes
+static bool find_link(const char *path, bool last, void *to, u32 *count, u64 *size){
+	char start[VFS_PATH_MAX], clean[VFS_PATH_MAX];
+	const size_t length = strnlen(path, VFS_PATH_MAX - 1);
+	for(size_t i = 1; i <= length; i++){
+		if((path[i] != '/' && i < length) || path[i - 1] == '/' || (i == length && !last)){
+			continue;
+		}
+		memcpy(start, path, i);
+		start[i] = '\0';
+		const struct file *f = clean_path(start, clean) ? *find(clean) : NULL;
+		if(f == NULL){
+			return false;
+		}
+		if(f->link){
+			memcpy(to, f->data, f->size);
+			*count = f->size;
+			*size = i;
+			return true;
+		}
+	}
+	return false;
+}
+
 static struct file *make(const char *path){
 	struct file *f = malloc(sizeof(struct file) + strlen(path) + 1);
 	if(f != NULL){
@@ -148,6 +174,9 @@ static bool grow(struct file *f, size_t size){
 
 vfs_file_status files_read(const vfs_file_ask *ask, void *to, u32 *count, u64 *size){
 	char path[VFS_PATH_MAX];
+	if(find_link(ask->path, true, to, count, size)){
+		return vfs_file_link;
+	}
 	if(!clean_path(ask->path, path)){
 		return vfs_file_not_found;
 	}
@@ -167,8 +196,11 @@ vfs_file_status files_read(const vfs_file_ask *ask, void *to, u32 *count, u64 *s
 	return vfs_file_ok;
 }
 
-vfs_file_status files_list(const vfs_file_ask *ask, vfs_file_entry *to, u32 *count){
+vfs_file_status files_list(const vfs_file_ask *ask, vfs_file_entry *to, u32 *count, u64 *size){
 	char path[VFS_PATH_MAX];
+	if(find_link(ask->path, !(ask->flags & VFS_FILE_NO_FOLLOW), to, count, size)){
+		return vfs_file_link;
+	}
 	if(!clean_path(ask->path, path)){
 		return vfs_file_not_found;
 	}
@@ -187,7 +219,11 @@ vfs_file_status files_list(const vfs_file_ask *ask, vfs_file_entry *to, u32 *cou
 			skip--;
 			continue;
 		}
-		vfs_file_entry e = { .size = f->size, .directory = f->directory, .time = f->time };
+		vfs_file_entry e = {
+			.size = f->size,
+			.directory = f->directory ? VFS_ENTRY_DIRECTORY : f->link ? VFS_ENTRY_LINK : VFS_ENTRY_FILE,
+			.time = f->time,
+		};
 		strcpy(e.name, name_of(f));
 		memcpy(&to[done++], &e, sizeof(e));
 	}
@@ -285,8 +321,14 @@ static vfs_file_status rename_file(const char *old, const vfs_file_ask *ask){
 	return vfs_file_ok;
 }
 
-vfs_file_status files_write(const vfs_file_ask *ask, u64 *size){
+vfs_file_status files_write(const vfs_file_ask *ask, void *to, u32 *count, u64 *size){
 	char path[VFS_PATH_MAX];
+	// (these are for the link itself)
+	const bool last = !(ask->flags & (VFS_FILE_NEW | VFS_FILE_DELETE | VFS_FILE_RENAME | VFS_FILE_DIRECTORY));
+	if(find_link(ask->path, last, to, count, size)){
+		return vfs_file_link;
+	}
+	*count = ask->count;
 	if(!clean_path(ask->path, path)){
 		return vfs_file_not_found;
 	}
@@ -316,6 +358,7 @@ vfs_file_status files_write(const vfs_file_ask *ask, u64 *size){
 		if(f == NULL){
 			return vfs_file_full;
 		}
+		f->link = (ask->flags & VFS_FILE_LINK) != 0;
 	}else if(ask->flags & VFS_FILE_NEW){
 		return vfs_file_exists;
 	}else if(ask->flags & VFS_FILE_DELETE){

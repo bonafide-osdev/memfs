@@ -45,16 +45,19 @@ static void handle_file(vfs_file_ask *ask){
 	} r;
 	r.answer = (vfs_file_answer){ .uid = ask->uid };
 	if(ask->header.type == VFS_FILE_LIST){
-		r.answer.status = files_list(ask, (vfs_file_entry *)r.answer.data, &r.answer.count);
+		r.answer.status = files_list(ask, (vfs_file_entry *)r.answer.data, &r.answer.count, &r.answer.size);
 	}else if(ask->header.type == VFS_FILE_SYNC){
 		r.answer.status = vfs_file_ok; // (nothing makes these safe)
 	}else if(ask->header.type == VFS_FILE_READ){
 		r.answer.status = files_read(ask, r.answer.data, &r.answer.count, &r.answer.size);
 	}else{
-		r.answer.status = files_write(ask, &r.answer.size);
-		r.answer.count = (r.answer.status == vfs_file_ok) ? ask->count : 0;
+		r.answer.status = files_write(ask, r.answer.data, &r.answer.count, &r.answer.size);
 	}
-	const size_t size = sizeof(r.answer) + ((ask->header.type != VFS_FILE_WRITE) ? r.answer.count : 0);
+	const bool link = (r.answer.status == vfs_file_link);
+	if(!link && r.answer.status != vfs_file_ok){
+		r.answer.count = 0;
+	}
+	const size_t size = sizeof(r.answer) + ((link || ask->header.type != VFS_FILE_WRITE) ? r.answer.count : 0);
 	r.answer.header = (vfs_packet){ ask->header.type, size - sizeof(vfs_packet) };
 	if(!ipc_reply(vfs, &r, size, NULL, 0)){
 		printf("MemFS: couldn't talk to VFS\n");
