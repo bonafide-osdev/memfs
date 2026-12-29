@@ -1,6 +1,6 @@
 //              ---- main.c ----
 // this source code (making up part of the memfs driver)
-// is copyright 2008 ScottNZ LTD, ALL RIGHTS RESERVED
+// is copyright 2008 Scott Parlane, ALL RIGHTS RESERVED
 // this code is covered by the BGL (BFOS Global License)
 
 // A file system that's only in memory, so it's empty at each boot. It's ":mem:" in paths
