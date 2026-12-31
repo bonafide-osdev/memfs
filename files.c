@@ -208,6 +208,12 @@ vfs_file_status files_list(const vfs_file_ask *ask, vfs_file_entry *to, u32 *cou
 	if(path[0] != '\0' && one == NULL){
 		return vfs_file_not_found;
 	}
+	if((ask->flags & VFS_FILE_ITSELF) && (one == NULL || one->directory)){
+		const vfs_file_entry e = { .directory = VFS_ENTRY_DIRECTORY, .time = (one != NULL) ? one->time : 0 };
+		*count = (ask->offset == 0 && ask->count >= sizeof(e)) ? sizeof(e) : 0;
+		memcpy(to, &e, *count);
+		return vfs_file_ok;
+	}
 	const u32 max = ((ask->count < VFS_FILE_READ_MAX) ? ask->count : VFS_FILE_READ_MAX) / sizeof(vfs_file_entry);
 	u64 skip = ask->offset;
 	u32 done = 0;
@@ -324,7 +330,7 @@ static vfs_file_status rename_file(const char *old, const vfs_file_ask *ask){
 vfs_file_status files_write(const vfs_file_ask *ask, void *to, u32 *count, u64 *size){
 	char path[VFS_PATH_MAX];
 	// (these are for the link itself)
-	const bool last = !(ask->flags & (VFS_FILE_NEW | VFS_FILE_DELETE | VFS_FILE_RENAME | VFS_FILE_DIRECTORY | VFS_FILE_TIME));
+	const bool last = !(ask->flags & (VFS_FILE_NEW | VFS_FILE_DELETE | VFS_FILE_RENAME | VFS_FILE_DIRECTORY | VFS_FILE_TIME | VFS_FILE_MODE | VFS_FILE_OWNER));
 	if(find_link(ask->path, last, to, count, size)){
 		return vfs_file_link;
 	}
