@@ -44,7 +44,9 @@ static void handle_file(vfs_file_ask *ask){
 		char data[sizeof(vfs_file_answer) + VFS_FILE_READ_MAX];
 	} r;
 	r.answer = (vfs_file_answer){ .uid = ask->uid };
-	if(ask->header.type == VFS_FILE_LIST){
+	if(ask->flags & VFS_FILE_SHARES){
+		r.answer.status = vfs_file_no_owners;
+	}else if(ask->header.type == VFS_FILE_LIST){
 		r.answer.status = files_list(ask, (vfs_file_entry *)r.answer.data, &r.answer.count, &r.answer.size);
 	}else if(ask->header.type == VFS_FILE_SYNC){
 		r.answer.status = vfs_file_ok; // (nothing makes these safe)
